@@ -485,6 +485,37 @@ h2.section-title{
   min-height:1.2em;
 }
 
+.music-toggle{
+  position:fixed;
+  top:18px;
+  left:18px;
+  z-index:20;
+  width:42px;
+  height:42px;
+  border-radius:50%;
+  border:1px solid rgba(217,164,65,0.4);
+  background:rgba(23,7,9,0.55);
+  backdrop-filter:blur(6px);
+  color:var(--gold-light);
+  font-size:1.05rem;
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  transition:border-color 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+.music-toggle:hover{ transform:scale(1.08); }
+.music-toggle.playing{
+  border-color:var(--red);
+  box-shadow:0 0 14px rgba(224,36,63,0.4);
+  animation:noteBob 1.6s ease-in-out infinite;
+}
+@keyframes noteBob{
+  0%,100%{ transform:translateY(0); }
+  50%{ transform:translateY(-3px); }
+}
+@media (max-width:640px){ .music-toggle{ top:14px; left:14px; width:38px; height:38px; font-size:0.95rem; } }
+
 /* ---------- finale ---------- */
 .finale-heart{
   width:120px; height:110px;
@@ -612,6 +643,8 @@ footer{
 <div class="blob blob-2"></div>
 <div class="cursor-glow" id="cursorGlow"></div>
 <div id="petals"></div>
+
+<button class="music-toggle" id="musicToggle" aria-label="Toggle background music">🔈</button>
 
 <nav class="dotnav" id="dotnav">
   <button data-target="hero" aria-label="Go to intro"></button>
@@ -944,6 +977,93 @@ giftBtn.addEventListener('click', ()=>{
   psNote.classList.add('show');
   burstConfetti();
 });
+
+/* ---------- background music: synthesized "Happy Birthday to You" ---------- */
+const NOTE_FREQ = {
+  C4:261.63, D4:293.66, E4:329.63, F4:349.23, G4:392.00, A4:440.00, B4:493.88,
+  C5:523.25, D5:587.33, E5:659.25, F5:698.46, G5:783.99
+};
+// [note, beats] at ~112 bpm, 3/4 feel (one beat = 0.42s)
+const MELODY = [
+  ['G4',0.75],['G4',0.25],['A4',1],['G4',1],['C5',1],['B4',2],
+  ['G4',0.75],['G4',0.25],['A4',1],['G4',1],['D5',1],['C5',2],
+  ['G4',0.75],['G4',0.25],['G5',1],['E5',1],['C5',1],['B4',1],['A4',2],
+  ['F5',0.75],['F5',0.25],['E5',1],['C5',1],['D5',1],['C5',2],
+];
+const BEAT = 0.42;
+const REST_BETWEEN_LOOPS = 1.4;
+
+let musicCtx, masterGain, musicEnabled = false, musicStarted = false, loopTimer;
+
+function initMusic(){
+  musicCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = musicCtx.createGain();
+  masterGain.gain.value = 0.05;
+  masterGain.connect(musicCtx.destination);
+}
+
+function playNote(freq, startTime, duration){
+  const osc = musicCtx.createOscillator();
+  const g = musicCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  osc.connect(g);
+  g.connect(masterGain);
+  const attack = 0.03, release = 0.12;
+  g.gain.setValueAtTime(0, startTime);
+  g.gain.linearRampToValueAtTime(1, startTime + attack);
+  g.gain.setValueAtTime(1, Math.max(startTime + attack, startTime + duration - release));
+  g.gain.linearRampToValueAtTime(0, startTime + duration);
+  osc.start(startTime);
+  osc.stop(startTime + duration + 0.02);
+}
+
+function scheduleLoop(){
+  if(!musicEnabled) return;
+  const now = musicCtx.currentTime + 0.05;
+  let t = now;
+  let totalBeats = 0;
+  MELODY.forEach(([note, beats])=>{
+    playNote(NOTE_FREQ[note], t, beats*BEAT*0.92);
+    t += beats*BEAT;
+    totalBeats += beats;
+  });
+  const loopDuration = totalBeats*BEAT + REST_BETWEEN_LOOPS;
+  loopTimer = setTimeout(scheduleLoop, loopDuration*1000);
+}
+
+function startMusic(){
+  if(!musicCtx) initMusic();
+  if(musicCtx.state === 'suspended') musicCtx.resume();
+  musicEnabled = true;
+  musicStarted = true;
+  musicToggle.classList.add('playing');
+  musicToggle.textContent = '🔊';
+  scheduleLoop();
+}
+
+function stopMusicLoop(){
+  musicEnabled = false;
+  if(loopTimer) clearTimeout(loopTimer);
+  musicToggle.classList.remove('playing');
+  musicToggle.textContent = '🔈';
+}
+
+const musicToggle = document.getElementById('musicToggle');
+musicToggle.addEventListener('click', ()=>{
+  if(musicEnabled) stopMusicLoop();
+  else startMusic();
+});
+
+// try a gentle auto-start on the very first tap/click anywhere on the page,
+// since browsers require a user gesture before audio can play
+function firstInteractionStart(){
+  if(!musicStarted) startMusic();
+  document.removeEventListener('click', firstInteractionStart);
+  document.removeEventListener('touchstart', firstInteractionStart);
+}
+document.addEventListener('click', firstInteractionStart, { once:true });
+document.addEventListener('touchstart', firstInteractionStart, { once:true });
 </script>
 </body>
 </html>
